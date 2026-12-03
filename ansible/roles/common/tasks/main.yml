@@ -1,0 +1,13 @@
+- name: Install base packages
+  ansible.builtin.apt:
+    name: [ca-certificates, curl, gnupg, ufw]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+- name: Ensure managed app root exists
+  ansible.builtin.file:
+    path: /opt/fishing-firm
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'

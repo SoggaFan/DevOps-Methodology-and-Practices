@@ -1,0 +1,29 @@
+name: LR7 Ansible validation
+on:
+  pull_request:
+    paths:
+      - 'ansible/**'
+      - '.github/workflows/ansible-lr7.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'ansible/**'
+      - '.github/workflows/ansible-lr7.yml'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Ansible
+        run: pip install ansible-core ansible-lint
+      - name: Install collections
+        run: ansible-galaxy collection install -r ansible/requirements.yml
+      - name: Syntax check
+        run: ansible-playbook -i ansible/inventory/hosts.yml ansible/playbooks/site.yml --syntax-check
+      - name: Lint
+        run: ansible-lint ansible/playbooks/site.yml

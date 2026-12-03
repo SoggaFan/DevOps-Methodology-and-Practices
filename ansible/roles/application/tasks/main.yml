@@ -1,0 +1,33 @@
+- name: Create application source directory
+  ansible.builtin.file:
+    path: /opt/fishing-firm/src
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+- name: Synchronize application source from controller
+  ansible.posix.synchronize:
+    src: "{{ project_root }}/"
+    dest: /opt/fishing-firm/src/
+    mode: push
+    archive: true
+    rsync_path: "sudo rsync"
+    rsync_opts:
+      - "--exclude=.git"
+      - "--exclude=.venv"
+      - "--exclude=__pycache__"
+      - "--exclude=ansible"
+      - "--chown=root:root"
+- name: Template API compose file
+  ansible.builtin.template:
+    src: "{{ project_root }}/ansible/templates/app-compose.yml.j2"
+    dest: /opt/fishing-firm/app-compose.yml
+    owner: root
+    group: root
+    mode: '0600'
+- name: Build and run API container
+  community.docker.docker_compose_v2:
+    project_src: /opt/fishing-firm
+    files: [app-compose.yml]
+    build: policy
+    state: present

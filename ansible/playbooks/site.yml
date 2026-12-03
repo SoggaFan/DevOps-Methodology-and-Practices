@@ -1,0 +1,31 @@
+- name: Configure Fishing Firm database VM
+  hosts: database
+  become: true
+  vars_files:
+    - ../group_vars/secrets.yml
+  roles:
+    - common
+    - docker
+    - database
+    - firewall_db
+
+- name: Configure Fishing Firm application VM
+  hosts: app
+  become: true
+  vars_files:
+    - ../group_vars/secrets.yml
+  roles:
+    - common
+    - docker
+    - application
+    - firewall_app
+  tasks:
+    - name: Wait for API health endpoint
+      ansible.builtin.uri:
+        url: "http://{{ app_vm_ip }}:{{ app_listen_port }}/health"
+        status_code: 200
+        return_content: true
+      register: health_result
+      retries: 12
+      delay: 5
+      until: health_result.status == 200

@@ -1,0 +1,18 @@
+- name: Default deny incoming traffic
+  community.general.ufw:
+    direction: incoming
+    policy: deny
+- name: Allow SSH access
+  community.general.ufw:
+    rule: allow
+    port: '22'
+    proto: tcp
+- name: Allow PostgreSQL only from app VM
+  community.general.ufw:
+    rule: allow
+    port: "{{ db_listen_port }}"
+    proto: tcp
+    from_ip: "{{ app_vm_ip }}"
+- name: Enable firewall
+  community.general.ufw:
+    state: enabled

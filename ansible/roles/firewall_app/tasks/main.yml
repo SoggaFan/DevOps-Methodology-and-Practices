@@ -1,0 +1,17 @@
+- name: Default deny incoming traffic
+  community.general.ufw:
+    direction: incoming
+    policy: deny
+- name: Allow SSH access
+  community.general.ufw:
+    rule: allow
+    port: '22'
+    proto: tcp
+- name: Allow app port from LAN
+  community.general.ufw:
+    rule: allow
+    port: "{{ app_listen_port }}"
+    proto: tcp
+- name: Enable firewall
+  community.general.ufw:
+    state: enabled
