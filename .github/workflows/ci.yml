@@ -35,10 +35,6 @@ jobs:
       - run: make quality
 
   tests:
-    - name: Show FastAPI and OpenTelemetry versions
-      run: |
-       .venv/bin/python -m pip show fastapi opentelemetry-api opentelemetry-sdk
-       .venv/bin/python -c "from opentelemetry._logs import get_logger; import inspect; print('get_logger signature:', inspect.signature(get_logger))"
     name: tests
     runs-on: ubuntu-latest
     services:
@@ -64,6 +60,10 @@ jobs:
             requirements.txt
             requirements-dev.txt
       - run: make setup
+      - name: Show FastAPI and OpenTelemetry versions
+        run: |
+          .venv/bin/python -m pip show fastapi opentelemetry-api opentelemetry-sdk
+          .venv/bin/python -c "from opentelemetry._logs import get_logger; import inspect; print('get_logger signature:', inspect.signature(get_logger))"
       - run: make test
       - name: Upload test reports
         if: always()
@@ -227,6 +227,7 @@ jobs:
     name: build
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - name: Build image tagged with commit SHA and OCI revision
         run: >-
           docker build --pull
