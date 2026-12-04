@@ -67,4 +67,4 @@ networks:
 
 volumes:
   preprod_postgres_data:
-    name: fishing-firm-preprod-postgres-data
+    name: "${PREPROD_VOLUME_NAME:-fishing-firm-preprod-postgres-data}"

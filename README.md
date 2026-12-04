@@ -204,7 +204,7 @@ CI настроен через GitHub Actions: проверки стиля, те
 
 ## 15. Лабораторная работа №6 — Continuous Delivery
 
-После успешной публикации commit-SHA образа в Docker Hub workflow автоматически разворачивает его в отдельном pre-production Compose-проекте. На целевом сервере выполняется только pull; конфигурация и пароли хранятся отдельно от образа. Выпуск принимается только после healthcheck, `/health`, `/version` и read-only smoke-check основных API-сценариев. Неуспешная проверка вызывает rollback и оставляет deploy job красным. Ручное развертывание SHA и возврат предыдущего релиза: `docs/LR6_CONTINUOUS_DELIVERY.md`.
+После успешной публикации commit-SHA образа в Docker Hub workflow запускает временный pre-production Compose smoke test на GitHub Actions runner и удаляет контейнеры и volume после проверки. Этот runner не является постоянным сервером. SSH deploy и ручной rollback на реальный сервер остаются доступными, но отключены до установки repository variable `PREPROD_DEPLOY_ENABLED=true`. Подробности: `docs/LR6_CONTINUOUS_DELIVERY.md`.
 
 
 ## Lab 8 — Observability

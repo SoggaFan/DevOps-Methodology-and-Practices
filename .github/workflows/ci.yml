@@ -344,11 +344,63 @@ jobs:
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
 
+  preprod-smoke:
+    name: preprod-smoke
+    runs-on: ubuntu-latest
+    needs: [publish]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Start temporary pre-production and run smoke checks
+        env:
+          IMAGE_REPOSITORY: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/fishing-firm
+          IMAGE_TAG: ${{ github.sha }}
+          APP_VERSION: ${{ github.sha }}
+          APP_COMMIT: ${{ github.sha }}
+          APP_PORT: "18000"
+          POSTGRES_DB: fishing_preprod_ci
+          POSTGRES_USER: fishing_admin
+          PREPROD_VOLUME_NAME: fishing-firm-preprod-ci-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+          export POSTGRES_APP_PASSWORD="$(openssl rand -hex 32)"
+
+          compose=(docker compose \
+            --project-name "fishing-firm-preprod-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            --project-directory "$GITHUB_WORKSPACE" \
+            -f deploy/preprod/compose.yml)
+          cleanup() {
+            result=$?
+            trap - EXIT
+            if [[ "$result" -ne 0 ]]; then
+              "${compose[@]}" logs --no-color || true
+            fi
+            "${compose[@]}" down --volumes --remove-orphans || true
+            exit "$result"
+          }
+          trap cleanup EXIT
+
+          "${compose[@]}" up -d --wait --wait-timeout 180
+          python deploy/preprod/release-smoke-check.py \
+            --url "http://127.0.0.1:${APP_PORT}" \
+            --expected-version "$APP_VERSION" \
+            --expected-commit "$APP_COMMIT"
+
   deploy-preprod:
     name: deploy-preprod
     runs-on: ubuntu-latest
-    needs: [publish]
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/lr6-continuous-delivery')
+    needs: [publish, preprod-smoke]
+    if: github.event_name == 'push' && vars.PREPROD_DEPLOY_ENABLED == 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/lr6-continuous-delivery')
     environment:
       name: preproduction
     concurrency:

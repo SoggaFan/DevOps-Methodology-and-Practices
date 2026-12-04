@@ -2,15 +2,12 @@
 
 ## 1. Архитектура выпуска
 
-Для предэксплуатационной среды используется отдельный Compose-проект `fishing-firm-preprod`:
+После публикации образа CI запускает временный pre-production smoke test на GitHub-hosted runner:
 
-- отдельный API-контейнер получает только опубликованный образ из Docker Hub;
-- отдельный PostgreSQL-контейнер использует собственный named volume `fishing-firm-preprod-postgres-data`;
-- настройки и пароли находятся в `/opt/fishing-firm-preprod/.env` на Linux-сервере, а не в образе и не в Git;
-- API доступен только на loopback-адресе сервера, порт по умолчанию `18000`;
-- `/health` проверяет API и БД, `/version` сообщает тег и commit SHA;
-- после публикации образа успешный CI запускает deploy job для `main`;
-- ручной workflow позволяет развернуть заданный полный SHA-тег или вернуть предыдущий успешный релиз.
+- Compose запускает опубликованный API image и отдельную PostgreSQL с тестовыми данными;
+- `release-smoke-check.py` проверяет `/health`, `/version` и read-only сценарии API;
+- после проверки контейнеры, сеть и выделенный для job volume удаляются;
+- runner временный: этот smoke test не создаёт постоянную preprod-среду и не требует SSH-сервера.
 
 Схема потока:
 
@@ -19,32 +16,36 @@ feature branch → PR → CI checks → merge to main
                                   ↓
                            Docker Hub :<commit-sha>
                                   ↓
-                   GitHub Actions / SSH fishing-deploy
+                 GitHub Actions: временный Compose
                                   ↓
-                docker pull → preprod Compose → smoke checks
+                     smoke checks → cleanup
+
+          optional: PREPROD_DEPLOY_ENABLED=true
                                   ↓
-               accepted release OR automatic rollback + failed job
+              SSH fishing-deploy → постоянный сервер
 ```
 
-На целевом сервере нет секции `build:` и нет Dockerfile в deploy Compose. Образ только скачивается из registry (`docker pull`); `docker compose up` вызывается с `--no-build --pull never`.
+Реальный SSH deploy и ручной release/rollback сохранены для будущего постоянного сервера. Они пропускаются, пока repository Actions variable `PREPROD_DEPLOY_ENABLED` не установлена в точное значение `true`. В deploy Compose нет секции `build:`: на целевой сервер скачивается уже опубликованный image.
 
 ## 2. Что добавлено в проект
 
 | Файл | Назначение |
 |---|---|
-| `deploy/preprod/compose.yml` | Изолированная pre-production среда, отдельная БД и volume |
+| `deploy/preprod/compose.yml` | Pre-production Compose stack с отдельной БД и настраиваемым volume |
 | `deploy/preprod/.env.example` | Шаблон серверных настроек без действующих паролей |
 | `deploy/preprod/host-setup.sh` | Создание пользователя `fishing-deploy`, SSH-доступа, sudo-ограничения и серверных файлов |
 | `deploy/preprod/remote-release.sh` | Pull конкретного SHA, запуск, health/smoke-check и автоматический rollback |
 | `deploy/preprod/release-smoke-check.py` | Проверка `/health`, `/version` и GET-сценариев веб-интерфейса |
-| `.github/workflows/ci.yml` | Автоматический preprod deploy после успешной публикации образа из `main` |
-| `.github/workflows/preprod-release.yml` | Ручное развертывание SHA-тега или rollback |
+| `.github/workflows/ci.yml` | Публикация образа и временный preprod smoke test; опциональный SSH deploy |
+| `.github/workflows/preprod-release.yml` | Ручное развертывание SHA-тега или rollback на постоянный сервер |
 | `app/main.py` | Endpoint `GET /version` |
 | `tests/test_api.py` | Тест endpoint версии |
 
 ## 3. Подготовка Linux-сервера
 
-Требуется отдельная Ubuntu VM/сервер с Docker Engine и Docker Compose v2, доступом к Docker Hub и подключением к тому же Tailscale tailnet, что и GitHub Actions runner. `PREPROD_HOST` должен указывать на Tailscale IPv4-адрес или MagicDNS-имя сервера. Tailnet ACL должен разрешать узлу с тегом `tag:ci` подключаться к серверу по TCP/22, а firewall — входящий SSH через интерфейс `tailscale0`. Для firewall, настроенного скриптом `deploy/firewall/app-ufw.sh`, запускайте скрипт после подключения Tailscale.
+Следующие шаги нужны только для будущего постоянного SSH preprod-сервера. Временный smoke test из раздела 1 работает без VM, Tailscale и SSH.
+
+Для постоянного сервера требуется отдельная Ubuntu VM с Docker Engine и Docker Compose v2, доступом к Docker Hub и подключением к тому же Tailscale tailnet, что и GitHub Actions runner. `PREPROD_HOST` должен указывать на Tailscale IPv4-адрес или MagicDNS-имя сервера. Tailnet ACL должен разрешать узлу с тегом `tag:ci` подключаться к серверу по TCP/22, а firewall — входящий SSH через интерфейс `tailscale0`. Для firewall, настроенного скриптом `deploy/firewall/app-ufw.sh`, запускайте скрипт после подключения Tailscale.
 
 ### 3.1. Создать отдельную SSH-учётную запись
 
@@ -99,6 +100,14 @@ unset DOCKERHUB_TOKEN
 
 ### 3.4. Добавить настройки GitHub Actions
 
+Чтобы включить реальный SSH deploy, сначала в **Settings → Secrets and variables → Actions → Variables** создать **repository variable**:
+
+| Variable | Значение |
+|---|---|
+| `PREPROD_DEPLOY_ENABLED` | `true` |
+
+Пока постоянный сервер не подготовлен, оставьте эту переменную неустановленной или задайте значение `false`: автоматический и ручной SSH deploy будут пропущены, а временный smoke test продолжит выполняться.
+
 В репозитории открыть **Settings → Environments** и создать окружение `preproduction`. При наличии такой возможности ограничить deployment branch веткой `main`; можно включить Required reviewers для ручного одобрения. В GitHub Free обязательное approval для приватного репозитория может быть недоступно — само ограничение workflow на `main` всё равно действует.
 
 В Variables окружения `preproduction` добавить:
@@ -126,13 +135,14 @@ Host key нельзя слепо доверять результату `ssh-keys
 2. Выполнить локально `make verify` и проверки изменённого поведения.
 3. Push и открыть PR в `main`; обязательные CI jobs должны пройти.
 4. После merge push в `main` запускает существующие CI jobs. Job `publish-image` публикует Docker Hub image с полным `github.sha`.
-5. Только после успешного `publish-image` job `deploy-preprod` подключается по SSH как `fishing-deploy` и выполняет:
+5. Job `preprod-smoke` скачивает SHA image и запускает его с тестовой БД во временном Compose-проекте. После проверки CI удаляет контейнеры и volume.
+6. Если настроен постоянный сервер и repository variable `PREPROD_DEPLOY_ENABLED=true`, job `deploy-preprod` дополнительно подключается по SSH как `fishing-deploy` и выполняет:
 
 ```bash
 sudo /usr/local/sbin/fishing-preprod-release deploy <40-character-commit-sha>
 ```
 
-Для job tag берётся из `github.sha`; вводить его вручную для автоматического выпуска не нужно. Для просмотра preprod из браузера можно открыть SSH-туннель `ssh -L 18000:127.0.0.1:18000 fishing-deploy@<host>` и обратиться к `http://127.0.0.1:18000/` локально.
+Для обоих job tag берётся из `github.sha`; вводить его вручную не нужно. Эфемерная среда существует только в рамках job. Для просмотра постоянной preprod из браузера можно открыть SSH-туннель `ssh -L 18000:127.0.0.1:18000 fishing-deploy@<host>` и обратиться к `http://127.0.0.1:18000/` локально.
 
 ### Сквозной выпуск функции (задание 12)
 
@@ -149,7 +159,7 @@ git commit -m "feat: add pre-production continuous delivery"
 git push -u origin feature/lr6-continuous-delivery
 ```
 
-Далее открыть PR в `main`, дождаться обязательных CI jobs и review, выполнить merge. После публикации Docker Hub image с SHA запускается автоматический deploy, затем post-deploy проверки. В GitHub Actions видны все этапы и итоговая запись deployment environment.
+Далее открыть PR в `main`, дождаться обязательных CI jobs и review, выполнить merge. После публикации Docker Hub image с SHA запускается временный preprod smoke test. Постоянный SSH deploy и запись deployment environment появятся только после установки `PREPROD_DEPLOY_ENABLED=true` и настройки сервера.
 
 ## 5. Проверки после развертывания
 
@@ -166,7 +176,7 @@ Release-скрипт принимает выпуск только после в�
 
 ## 6. Ручное развертывание и rollback
 
-Открыть **Actions → Manual pre-production release → Run workflow**. Workflow разрешает операции только при запуске с `main`.
+Открыть **Actions → Manual pre-production release → Run workflow**. Workflow разрешает операции только при запуске с `main` и установленной repository variable `PREPROD_DEPLOY_ENABLED=true`; без неё release job пропускается.
 
 - `operation = deploy`: указать `image_tag` — полный 40-символьный commit SHA, который уже опубликован в Docker Hub.
 - `operation = rollback`: оставить `image_tag` пустым, чтобы развернуть предыдущий успешный тег, сохранённый на сервере. При необходимости можно задать полный SHA явно.
@@ -188,6 +198,6 @@ Workflow и серверный `flock` используют одну групп�
 
 ## 8. Ограничения и операции, выполняемые вручную
 
-Изменения в репозитории подготавливают CI/CD-механику, но не создают удалённый сервер, GitHub Variables/Secrets, Docker Hub token или сетевые правила автоматически. Для первого фактического выпуска необходимо выполнить разделы 3.1–3.4. Без них deploy job корректно завершится ошибкой конфигурации, а не выдаст ложный статус успешного релиза.
+Изменения в репозитории подготавливают CI/CD-механику, но не создают удалённый сервер, GitHub Variables/Secrets, Docker Hub token или сетевые правила автоматически. Пока постоянный сервер не настроен, оставьте `PREPROD_DEPLOY_ENABLED` выключенной: CI выполнит временный smoke test и пропустит SSH jobs. Для первого постоянного выпуска выполните разделы 3.1–3.4 и только после этого включите variable.
 
-Preprod использует отдельный volume. Не запускать `docker compose down -v` и не удалять `fishing-firm-preprod-postgres-data` во время демонстрации rollback.
+Постоянный preprod использует отдельный volume. На сервере не запускать `docker compose down -v` и не удалять `fishing-firm-preprod-postgres-data` во время демонстрации rollback. В CI применяется уникальный volume на один запуск; workflow удаляет его после smoke test.

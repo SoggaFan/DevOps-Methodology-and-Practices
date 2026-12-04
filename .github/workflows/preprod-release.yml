@@ -25,7 +25,7 @@ concurrency:
 jobs:
   release:
     name: ${{ inputs.operation }}-preprod
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && vars.PREPROD_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     environment:
       name: preproduction
