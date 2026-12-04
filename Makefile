@@ -1,6 +1,6 @@
 .PHONY: setup run test quality security coverage migrate db-bootstrap backup restore restore-new-volume verify up down container-check container-persistence-check scale-up scale-check scale-down migration-check backup-check observability-check observability-config-check release-state ansible-collections ansible-syntax ansible-deploy ansible-rollback
 
-PYTHON ?= python3.12
+PYTHON ?= python
 ANSIBLE_VAULT_ARGS ?= --ask-vault-pass
 VENV_PYTHON := .venv/bin/python
 VENV_BIN := .venv/bin
