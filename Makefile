@@ -1,6 +1,7 @@
-.PHONY: setup run test quality security coverage migrate db-bootstrap backup restore restore-new-volume verify up down container-check container-persistence-check scale-up scale-check scale-down migration-check backup-check
+.PHONY: setup run test quality security coverage migrate db-bootstrap backup restore restore-new-volume verify up down container-check container-persistence-check scale-up scale-check scale-down migration-check backup-check observability-check observability-config-check release-state ansible-collections ansible-syntax ansible-deploy ansible-rollback
 
-PYTHON ?= python3
+PYTHON ?= python
+ANSIBLE_VAULT_ARGS ?= --ask-vault-pass
 VENV_PYTHON := .venv/bin/python
 VENV_BIN := .venv/bin
 BACKUP_FILE ?= backups/fishing.dump
@@ -14,7 +15,7 @@ setup:
 
 # Loads local settings for non-container execution when .env is present.
 run:
-	@set -a; if [ -f .env ]; then . ./.env; fi; set +a; $(VENV_PYTHON) -m uvicorn app.main:app --reload
+	@set -a; if [ -f .env ]; then . ./.env; fi; set +a; $(VENV_PYTHON) -m uvicorn app.main:app --reload --no-access-log
 
 test:
 	mkdir -p reports
@@ -104,3 +105,40 @@ backup-check:
 	pg_dump --format=custom --no-owner --no-privileges --dbname="$(MIGRATION_DATABASE_URL)" --file=reports/ci-backup.dump
 	pg_restore --list reports/ci-backup.dump >/dev/null
 	@echo "Backup created and archive TOC validated."
+
+
+# Static validation of provisioned Grafana and Docker Compose monitoring configuration.
+observability-config-check:
+	docker compose --env-file monitoring/.env.example -f monitoring/docker-compose.yml config --quiet
+	$(PYTHON) -m json.tool monitoring/grafana/dashboards/fishing-firm-overview.json >/dev/null
+	bash scripts/check_prometheus_config.sh
+
+# Live API check for request correlation and the required Prometheus metric families.
+observability-check:
+	$(PYTHON) scripts/check_observability.py --url "$${APP_BASE_URL:-http://127.0.0.1:8000}"
+
+# Capture a non-secret before/after release snapshot. Override OUTPUT when needed.
+release-state:
+	$(PYTHON) scripts/capture_release_state.py --url "$${APP_BASE_URL:-http://127.0.0.1:8000}" --output "$${OUTPUT:-reports/release-state.json}"
+
+
+# Install the collections used by the two-VM Ansible deployment.
+ansible-collections:
+	cd ansible && ansible-galaxy collection install -r requirements.yml
+
+# Validate the complete Ansible playbook before touching the VMs.
+ansible-syntax:
+	cd ansible && ansible-playbook -i inventory/hosts.yml playbooks/site.yml --syntax-check $(ANSIBLE_VAULT_ARGS)
+	cd ansible && ansible-playbook -i inventory/hosts.yml playbooks/rollback.yml --syntax-check $(ANSIBLE_VAULT_ARGS)
+
+# Deploy the exact full-SHA image published for the current Git commit.
+# Requires encrypted ansible/group_vars/secrets.yml and reachable lab VMs.
+ansible-deploy: ansible-syntax
+	@test -z "$$(git status --porcelain)" || { echo "Commit or stash all source/config changes before deploying the SHA image."; exit 2; }
+	cd ansible && ansible-playbook -i inventory/hosts.yml playbooks/site.yml --ask-vault-pass
+
+
+# Restore the SHA recorded by the last successful Ansible deployment.
+ansible-rollback:
+	@test -z "$$(git status --porcelain)" || { echo "Commit or stash all source/config changes before rollback."; exit 2; }
+	cd ansible && ansible-playbook -i inventory/hosts.yml playbooks/rollback.yml --ask-vault-pass

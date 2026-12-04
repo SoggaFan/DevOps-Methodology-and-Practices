@@ -1,0 +1,36 @@
+services:
+  api:
+    image: "{{ app_image_repository }}:{{ app_image_tag }}"
+    container_name: fishing-firm-api
+    environment:
+      DB_HOST: "{{ db_vm_ip }}"
+      DB_PORT: "{{ db_listen_port }}"
+      DB_NAME: "{{ postgres_db }}"
+      DB_USER: "{{ postgres_app_user }}"
+      DB_PASSWORD: {{ postgres_app_password | to_json }}
+      INSTANCE_ID: ansible-managed-app
+      APP_VERSION: "{{ app_image_tag }}"
+      APP_COMMIT: "{{ app_image_tag }}"
+      LOG_LEVEL: INFO
+    ports:
+      - "0.0.0.0:{{ app_listen_port }}:8000"
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m,mode=1777
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 1.0
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s

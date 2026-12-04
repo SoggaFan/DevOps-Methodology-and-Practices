@@ -1,0 +1,247 @@
+- name: Validate immutable image coordinates
+  ansible.builtin.assert:
+    that:
+      - app_image_repository is match('^docker\\.io/[a-z0-9][a-z0-9._-]*/fishing-firm$')
+      - app_image_tag is match('^[0-9a-f]{40}$')
+    fail_msg: >-
+      The application image must use docker.io/<namespace>/fishing-firm
+      and a full 40-character commit SHA tag.
+
+- name: Create application deployment directory
+  ansible.builtin.file:
+    path: /opt/fishing-firm
+    state: directory
+    owner: root
+    group: root
+    mode: '0750'
+
+- name: Read the currently running release identity
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ app_listen_port }}/version"
+    status_code: 200
+    return_content: true
+  register: application_previous_app_version
+  failed_when: false
+  changed_when: false
+
+- name: Check whether a previously recorded image SHA exists
+  ansible.builtin.stat:
+    path: /opt/fishing-firm/current-tag
+  register: application_current_app_tag_stat
+
+- name: Read the previously recorded image SHA when the API is unavailable
+  ansible.builtin.slurp:
+    src: /opt/fishing-firm/current-tag
+  register: application_current_app_tag_file
+  when: application_current_app_tag_stat.stat.exists
+
+- name: Remember the previous successful image SHA
+  ansible.builtin.set_fact:
+    application_previous_app_image_tag: >-
+      {{
+        (application_previous_app_version.json | default({})).commit
+        | default((application_current_app_tag_file.content | default('') | b64decode | trim), true)
+      }}
+
+- name: Check whether an application Compose manifest already exists
+  ansible.builtin.stat:
+    path: /opt/fishing-firm/app-compose.yml
+  register: application_previous_app_compose
+
+- name: Preserve the previous Compose manifest for rollback
+  ansible.builtin.copy:
+    src: /opt/fishing-firm/app-compose.yml
+    dest: /opt/fishing-firm/app-compose.yml.previous
+    remote_src: true
+    owner: root
+    group: root
+    mode: '0600'
+  when: application_previous_app_compose.stat.exists
+  no_log: true
+
+- name: Deploy and verify the requested immutable application release
+  block:
+    - name: Pull the requested registry image (skip registry during cached rollback)
+      community.docker.docker_image:
+        name: "{{ app_image_repository }}:{{ app_image_tag }}"
+        source: pull
+        force_source: true
+      when: app_image_pull | default('always') != 'missing'
+      no_log: true
+
+    - name: Inspect the requested local Docker image
+      community.docker.docker_image_info:
+        name: "{{ app_image_repository }}:{{ app_image_tag }}"
+      register: application_app_release_image_info
+
+    - name: Verify the image was built from the requested Git commit
+      ansible.builtin.assert:
+        that:
+          - application_app_release_image_info.images | length == 1
+          - >-
+            (application_app_release_image_info.images[0].Config.Labels | default({}, true)).get(
+              'org.opencontainers.image.revision', '') == app_image_tag
+        fail_msg: >-
+          The pulled image OCI revision label does not match the requested SHA.
+          The application container will not be started.
+
+    - name: Template API Compose file with immutable registry image
+      ansible.builtin.template:
+        src: "{{ project_root }}/ansible/templates/app-compose.yml.j2"
+        dest: /opt/fishing-firm/app-compose.yml
+        owner: root
+        group: root
+        mode: '0600'
+      no_log: true
+
+    - name: Pull the published API image and run the application
+      community.docker.docker_compose_v2:
+        project_src: /opt/fishing-firm
+        files: [app-compose.yml]
+        pull: never
+        state: present
+      no_log: true
+
+    - name: Wait for application health
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ app_listen_port }}/health"
+        status_code: 200
+        return_content: true
+      register: application_app_health
+      retries: 20
+      delay: 3
+      until: application_app_health.status == 200
+
+    - name: Verify that the deployed version matches the published image tag
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ app_listen_port }}/version"
+        status_code: 200
+        return_content: true
+      register: application_app_version
+      retries: 10
+      delay: 2
+      until:
+        - application_app_version.status == 200
+        - application_app_version.json.commit == app_image_tag
+
+    - name: Verify the business report endpoint after deployment
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ app_listen_port }}/api/reports/catch-by-fish-type"
+        status_code: 200
+        return_content: true
+      register: application_app_business_report
+      failed_when: >-
+        application_app_business_report.json is not sequence or
+        application_app_business_report.json is string
+
+    - name: Verify required application metrics are exposed
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ app_listen_port }}/metrics"
+        status_code: 200
+        return_content: true
+      register: application_app_metrics
+      failed_when: >-
+        'fishing_firm_http_requests_total' not in application_app_metrics.content or
+        'fishing_firm_app_ready' not in application_app_metrics.content or
+        'fishing_firm_catches_created_total' not in application_app_metrics.content
+
+    - name: Record the previous successful SHA for manual rollback
+      ansible.builtin.copy:
+        content: "{{ application_previous_app_image_tag }}\n"
+        dest: /opt/fishing-firm/previous-tag
+        owner: root
+        group: root
+        mode: '0600'
+      when: application_previous_app_image_tag is match('^[0-9a-f]{40}$')
+
+    - name: Record the currently deployed image SHA
+      ansible.builtin.copy:
+        content: "{{ app_image_tag }}\n"
+        dest: /opt/fishing-firm/current-tag
+        owner: root
+        group: root
+        mode: '0600'
+
+  rescue:
+    - name: Restore the previously saved Compose manifest
+      ansible.builtin.copy:
+        src: /opt/fishing-firm/app-compose.yml.previous
+        dest: /opt/fishing-firm/app-compose.yml
+        remote_src: true
+        owner: root
+        group: root
+        mode: '0600'
+      when:
+        - application_previous_app_image_tag is match('^[0-9a-f]{40}$')
+        - application_previous_app_compose.stat.exists
+      no_log: true
+
+    - name: Recreate the previous application release without registry access
+      community.docker.docker_compose_v2:
+        project_src: /opt/fishing-firm
+        files: [app-compose.yml]
+        pull: never
+        state: present
+      when:
+        - application_previous_app_image_tag is match('^[0-9a-f]{40}$')
+        - application_previous_app_compose.stat.exists
+      no_log: true
+
+    - name: Verify that the previous application release is healthy
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ app_listen_port }}/health"
+        status_code: 200
+        return_content: true
+      register: application_rollback_health
+      retries: 20
+      delay: 3
+      until: application_rollback_health.status == 200
+      when:
+        - application_previous_app_image_tag is match('^[0-9a-f]{40}$')
+        - application_previous_app_compose.stat.exists
+
+    - name: Verify the previous application release version
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ app_listen_port }}/version"
+        status_code: 200
+        return_content: true
+      register: application_rollback_version
+      retries: 10
+      delay: 2
+      until:
+        - application_rollback_version.status == 200
+        - application_rollback_version.json.commit == application_previous_app_image_tag
+      when:
+        - application_previous_app_image_tag is match('^[0-9a-f]{40}$')
+        - application_previous_app_compose.stat.exists
+
+    - name: Verify the business endpoint after automatic rollback
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ app_listen_port }}/api/reports/catch-by-fish-type"
+        status_code: 200
+        return_content: true
+      register: application_rollback_business_report
+      failed_when: >-
+        application_rollback_business_report.json is not sequence or
+        application_rollback_business_report.json is string
+      when:
+        - application_previous_app_image_tag is match('^[0-9a-f]{40}$')
+        - application_previous_app_compose.stat.exists
+
+    - name: Keep the release job failed even after successful rollback
+      ansible.builtin.fail:
+        msg: >-
+          The requested release failed post-deployment checks. The previous
+          application image {{ application_previous_app_image_tag }} was restored and verified.
+      when:
+        - application_previous_app_image_tag is match('^[0-9a-f]{40}$')
+        - application_previous_app_compose.stat.exists
+
+    - name: Report that there was no known previous release to restore
+      ansible.builtin.fail:
+        msg: >-
+          The requested first release failed and no previously verified
+          application manifest/image was available for automatic rollback.
+      when: >-
+        application_previous_app_image_tag is not match('^[0-9a-f]{40}$') or
+        not application_previous_app_compose.stat.exists

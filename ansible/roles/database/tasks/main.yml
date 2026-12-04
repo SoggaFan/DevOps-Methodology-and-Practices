@@ -1,0 +1,35 @@
+- name: Create database deployment directory
+  ansible.builtin.file:
+    path: /opt/fishing-firm/db
+    state: directory
+    owner: root
+    group: root
+    mode: '0750'
+- name: Copy SQL initialization scripts
+  ansible.builtin.copy:
+    src: "{{ project_root }}/sql/"
+    dest: /opt/fishing-firm/sql/
+    owner: root
+    group: root
+    mode: '0644'
+- name: Install database compose manifest
+  ansible.builtin.template:
+    src: "{{ project_root }}/ansible/templates/db-compose.yml.j2"
+    dest: /opt/fishing-firm/db/compose.yml
+    owner: root
+    group: root
+    mode: '0644'
+- name: Install DB credentials environment file
+  ansible.builtin.template:
+    src: "{{ project_root }}/ansible/templates/db.env.j2"
+    dest: /opt/fishing-firm/db/.env
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+- name: Launch database container
+  community.docker.docker_compose_v2:
+    project_src: /opt/fishing-firm/db
+    files: [compose.yml]
+    state: present
+  register: database_deploy

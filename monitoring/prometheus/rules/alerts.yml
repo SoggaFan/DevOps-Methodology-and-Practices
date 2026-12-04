@@ -1,0 +1,94 @@
+groups:
+  - name: fishing-firm-availability
+    rules:
+      - alert: FishingFirmApiTargetDown
+        expr: up{job="fishing-firm-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Fishing Firm API metrics endpoint is unavailable
+          description: Prometheus cannot scrape the API /metrics endpoint for at least one minute.
+
+      - alert: FishingFirmDatabaseNotReady
+        expr: fishing_firm_app_ready == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Fishing Firm API cannot reach PostgreSQL
+          description: The API process responds, but its database readiness probe fails.
+
+      - alert: FishingFirmHighHttpErrorRate
+        expr: |
+          sum(rate(fishing_firm_http_errors_total[5m]))
+          /
+          clamp_min(sum(rate(fishing_firm_http_requests_total[5m])), 0.001)
+          > 0.05
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Fishing Firm HTTP error ratio is above 5 percent
+          description: More than five percent of application HTTP requests failed over the last five minutes.
+
+      - alert: FishingFirmHighP95Latency
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(fishing_firm_http_request_duration_seconds_bucket[5m]))
+          ) > 1.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Fishing Firm API p95 latency is above 1.5 seconds
+          description: The p95 response latency exceeded the configured threshold for five minutes.
+
+      - alert: FishingFirmInfrastructureExporterDown
+        expr: up{job=~"node-exporter|cadvisor"} == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: An infrastructure metrics target is unavailable
+          description: Check the Node Exporter or cAdvisor container, host firewall and listen port.
+
+      - alert: FishingFirmApiContainerRestarted
+        expr: changes(container_start_time_seconds{container_label_com_docker_compose_service="api"}[10m]) > 0
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: Fishing Firm API container restarted
+          description: The API container start timestamp changed in the last ten minutes; inspect Docker events and application logs.
+
+      - alert: FishingFirmApiContainerMemoryNearLimit
+        expr: |
+          (
+            container_memory_working_set_bytes{container_label_com_docker_compose_service="api"}
+            /
+            clamp_min(
+              container_spec_memory_limit_bytes{container_label_com_docker_compose_service="api"},
+              1
+            )
+          ) > 0.9
+          and
+          container_spec_memory_limit_bytes{container_label_com_docker_compose_service="api"} > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Fishing Firm API container is close to its memory limit
+          description: API memory working set has exceeded 90 percent of its configured container limit.
+
+      - alert: HostRootFilesystemLowSpace
+        expr: |
+          (node_filesystem_avail_bytes{mountpoint="/",fstype!~"tmpfs|overlay"}
+          / node_filesystem_size_bytes{mountpoint="/",fstype!~"tmpfs|overlay"}) < 0.15
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Less than 15 percent free space remains on a host root filesystem
+          description: Check Docker images, logs, backups and filesystem usage on the affected VM.

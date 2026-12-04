@@ -11,6 +11,7 @@
 - Бизнес-правило: суммарная масса улова рейса не может превышать грузоподъемность катера.
 - Обработка ошибок HTTP 404/409/422.
 - `GET /health` с проверкой соединения с БД.
+- `GET /version` с версией и commit SHA работающего релиза.
 - Отчет по рейсам и отчет за период.
 - Конфигурация через переменные окружения.
 - Docker Compose для API и PostgreSQL.
@@ -73,6 +74,7 @@ docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 
 - `GET /api/reports/catch-by-trip`
 - `GET /api/reports/catch-by-period?date_from=2026-09-01&date_to=2026-09-30`
+- `GET /api/reports/catch-by-fish-type`
 
 Полное описание — в `docs/API.md`.
 
@@ -199,3 +201,14 @@ make verify
 ## 14. Лабораторная работа №5 — Continuous Integration
 
 CI настроен через GitHub Actions: проверки стиля, тесты на отдельной PostgreSQL БД, миграции и backup, поиск секретов, аудит зависимостей, SAST, проверка Docker-образа и публикация в Docker Hub только после успешных обязательных jobs. Настройка secrets, branch protection, CODEOWNERS и сценарии защиты: `docs/LR5_CONTINUOUS_INTEGRATION.md`.
+
+## 15. Лабораторная работа №6 — Continuous Delivery
+
+После успешной публикации commit-SHA образа в Docker Hub workflow автоматически разворачивает его в отдельном pre-production Compose-проекте. На целевом сервере выполняется только pull; конфигурация и пароли хранятся отдельно от образа. Выпуск принимается только после healthcheck, `/health`, `/version` и read-only smoke-check основных API-сценариев. Неуспешная проверка вызывает rollback и оставляет deploy job красным. Ручное развертывание SHA и возврат предыдущего релиза: `docs/LR6_CONTINUOUS_DELIVERY.md`.
+
+
+## Lab 8 — Observability
+
+The repository includes application JSON request logs, `X-Request-ID` correlation, Prometheus metrics (`/metrics`), Prometheus alert rules, a provisioned Grafana dashboard, Node Exporter on both Ansible-managed VMs, and cAdvisor on the application VM. GitHub Actions publishes the immutable SHA image; the Ansible application role pulls that exact image (it no longer rebuilds the API on the target VM) and verifies `/health`, `/version`, the business report and `/metrics`.
+
+Start with `docs/LR8_START_HERE.md`. See `docs/LR8_OBSERVABILITY.md` for the implementation, `docs/OBSERVABILITY_RUNBOOK.md` for deployment, incident diagnosis and recovery, and `docs/LR8_INCIDENT_TEMPLATE.md` to record incident evidence. The observability stack is deployed by the Ansible playbook; Grafana and Prometheus bind to loopback and should be accessed through an SSH tunnel.

@@ -1,0 +1,33 @@
+services:
+  db:
+    image: {{ postgres_image }}
+    container_name: fishing-firm-db
+    environment:
+      POSTGRES_DB: {{ postgres_db }}
+      POSTGRES_USER: {{ postgres_admin_user }}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD}
+    volumes:
+      - fishing_firm_db_data:/var/lib/postgresql/data
+      - /opt/fishing-firm/sql:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "{{ db_vm_ip }}:{{ db_listen_port }}:5432"
+    networks: [dbnet]
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    security_opt: ["no-new-privileges:true"]
+    # Postgres entrypoint requires privileges during initialization
+volumes:
+  fishing_firm_db_data:
+networks:
+  dbnet:
+    driver: bridge

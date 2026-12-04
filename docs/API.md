@@ -4,7 +4,17 @@ Base URL: `http://localhost:8000`
 
 Документация FastAPI: `GET /docs` и `GET /openapi.json`.
 
-## Служебный endpoint
+## Служебные endpoints
+
+### GET `/version`
+
+Возвращает версию образа и commit SHA, переданные в контейнер через `APP_VERSION` и `APP_COMMIT`. В локальном режиме по умолчанию возвращает `0.0.0-dev` и `unknown`.
+
+Пример ответа:
+
+```json
+{"version":"<commit-sha>","commit":"<commit-sha>"}
+```
 
 ### GET `/health`
 
@@ -108,3 +118,14 @@ Base URL: `http://localhost:8000`
 - `404` — связанная сущность не найдена;
 - `409` — дубликат уникального значения;
 - `422` — ошибка валидации или превышение грузоподъемности.
+
+
+## Observability endpoints
+
+- `GET /metrics` — Prometheus exposition format. Exposes request counters, request errors, latency histogram, application readiness and the catches-created business counter. The endpoint does not include credentials, request headers, request bodies or query-string values.
+- `GET /health` — checks the API's basic database connectivity and returns HTTP 503 when PostgreSQL is unavailable.
+- `GET /version` — returns the immutable application version and commit SHA supplied at deployment time.
+
+Every HTTP response includes `X-Request-ID`. The application emits one JSON request record to stdout with timestamp, severity, event type, HTTP method, route template, status, result, duration and request ID. Raw URLs, query strings, headers, bodies and exception messages are intentionally excluded from logs.
+
+- `GET /api/reports/catch-by-fish-type` — aggregates catches by fish type, including fish types with zero catches.
