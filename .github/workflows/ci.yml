@@ -60,11 +60,11 @@ jobs:
             requirements.txt
             requirements-dev.txt
       - run: make setup
-      - run: make test
-      - uses: actions/checkout@v4
       - name: Show FastAPI and OpenTelemetry versions
         run: |
-          python -m pip show fastapi opentelemetry-api opentelemetry-sdk
+          .venv/bin/python -m pip show fastapi opentelemetry-api opentelemetry-sdk
+          .venv/bin/python -c "from opentelemetry._logs import get_logger; import inspect; print('get_logger signature:', inspect.signature(get_logger))"
+      - run: make test
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4
