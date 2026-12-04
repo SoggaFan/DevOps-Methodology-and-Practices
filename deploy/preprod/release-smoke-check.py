@@ -23,6 +23,18 @@ def get_json(base_url: str, path: str) -> object:
         raise RuntimeError(f"{path}: response is not valid JSON") from exc
 
 
+
+def get_text(base_url: str, path: str) -> str:
+    url = f"{base_url.rstrip('/')}{path}"
+    try:
+        with urlopen(url, timeout=8) as response:
+            if response.status != 200:
+                raise RuntimeError(f"{path}: expected HTTP 200, got {response.status}")
+            return response.read().decode("utf-8")
+    except (HTTPError, URLError, TimeoutError) as exc:
+        raise RuntimeError(f"{path}: request failed: {exc}") from exc
+
+
 def get_web_page(base_url: str) -> str:
     url = f"{base_url.rstrip('/')}/"
     try:
@@ -82,6 +94,21 @@ def main() -> int:
     if not isinstance(report, dict) or not required_report_fields.issubset(report):
         raise RuntimeError("catch-by-period report has an unexpected response shape")
     print("[PASS] /api/reports/catch-by-period")
+
+    fish_report = get_json(args.url, "/api/reports/catch-by-fish-type")
+    if not isinstance(fish_report, list):
+        raise RuntimeError("catch-by-fish-type report did not return a JSON list")
+    print("[PASS] /api/reports/catch-by-fish-type")
+
+    metrics = get_text(args.url, "/metrics")
+    for metric in (
+        "fishing_firm_http_requests_total",
+        "fishing_firm_app_ready",
+        "fishing_firm_catches_created_total",
+    ):
+        if metric not in metrics:
+            raise RuntimeError(f"/metrics does not contain required metric {metric}")
+    print("[PASS] /metrics (request, readiness and business metrics)")
 
     print("[PASS] release smoke test completed")
     return 0

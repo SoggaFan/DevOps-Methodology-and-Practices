@@ -1,0 +1,25 @@
+- name: Roll back Fishing Firm API to the previously successful image
+  hosts: app
+  become: true
+  vars_files:
+    - ../group_vars/secrets.yml
+  vars:
+    # The previously deployed image is expected to remain in the local Docker cache.
+    app_image_pull: missing
+  pre_tasks:
+    - name: Read the previous successful image SHA
+      ansible.builtin.slurp:
+        src: /opt/fishing-firm/previous-tag
+      register: previous_app_tag_file
+
+    - name: Select the previous image SHA
+      ansible.builtin.set_fact:
+        app_image_tag: "{{ previous_app_tag_file.content | b64decode | trim }}"
+
+    - name: Validate the rollback SHA
+      ansible.builtin.assert:
+        that:
+          - app_image_tag is match('^[0-9a-f]{40}$')
+        fail_msg: The previous application release file does not contain a valid full SHA.
+  roles:
+    - application

@@ -1,0 +1,10 @@
+apiVersion: 1
+providers:
+  - name: Fishing Firm
+    orgId: 1
+    folder: Fishing Firm
+    type: file
+    disableDeletion: false
+    editable: false
+    options:
+      path: /var/lib/grafana/dashboards

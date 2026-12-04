@@ -18,3 +18,7 @@ reports/*.xml
 # Pre-production host configuration is never committed.
 deploy/preprod/.env
 .venv312/
+
+# Local observability credentials and release-state evidence.
+monitoring/.env
+reports/release-state-*.json

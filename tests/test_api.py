@@ -342,3 +342,33 @@ def test_period_report_returns_zero_totals_for_empty_database(client: TestClient
     response = client.get("/api/reports/catch-by-period")
     assert response.status_code == 200
     assert response.json() == {"trip_count": 0, "total_weight_kg": 0.0, "total_cans": 0}
+
+
+def test_fish_type_report_aggregates_catches_and_keeps_empty_types(client: TestClient) -> None:
+    boat = create_boat(client, capacity_kg=300)
+    crew = create_crew(client)
+    salmon = create_fish_type(client, name="Salmon")
+    tuna = create_fish_type(client, name="Tuna")
+    trip = create_trip(client, boat_id=boat["id"], crew_id=crew["id"])
+    create_catch(client, trip_id=trip["id"], fish_type_id=salmon["id"], cans=2, weight_kg=30)
+    create_catch(client, trip_id=trip["id"], fish_type_id=salmon["id"], cans=1, weight_kg=15)
+
+    response = client.get("/api/reports/catch-by-fish-type")
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            "fish_type_id": salmon["id"],
+            "fish_type": "Salmon",
+            "trip_count": 1,
+            "total_weight_kg": 45.0,
+            "total_cans": 3,
+        },
+        {
+            "fish_type_id": tuna["id"],
+            "fish_type": "Tuna",
+            "trip_count": 0,
+            "total_weight_kg": 0.0,
+            "total_cans": 0,
+        },
+    ]

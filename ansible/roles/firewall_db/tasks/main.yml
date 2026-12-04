@@ -13,6 +13,12 @@
     port: "{{ db_listen_port }}"
     proto: tcp
     from_ip: "{{ app_vm_ip }}"
+- name: Allow Node Exporter only from application VM
+  community.general.ufw:
+    rule: allow
+    port: '9100'
+    proto: tcp
+    from_ip: "{{ app_vm_ip }}"
 - name: Enable firewall
   community.general.ufw:
     state: enabled

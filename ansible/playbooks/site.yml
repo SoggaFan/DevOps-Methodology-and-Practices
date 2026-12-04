@@ -7,6 +7,7 @@
     - common
     - docker
     - database
+    - node_exporter
     - firewall_db
 
 - name: Configure Fishing Firm application VM
@@ -18,7 +19,9 @@
     - common
     - docker
     - application
+    - node_exporter
     - firewall_app
+    - observability
   tasks:
     - name: Wait for API health endpoint
       ansible.builtin.uri:

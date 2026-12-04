@@ -27,3 +27,6 @@ backup.sql
 tests/
 docs/
 deploy/
+ansible/
+monitoring/
+scripts/

@@ -10,7 +10,7 @@ Group=fishing
 WorkingDirectory=/opt/fishing-firm
 EnvironmentFile=/etc/fishing-firm/fishing-firm.env
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/opt/fishing-firm/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
+ExecStart=/opt/fishing-firm/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-access-log
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true

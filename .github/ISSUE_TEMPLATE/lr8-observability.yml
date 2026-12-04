@@ -1,0 +1,46 @@
+name: Lab 8 — Observability and release process
+description: Track the Lab 8 observability, incident response and end-to-end release work.
+title: "[LR8] Observability and release process"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Track one Lab 8 implementation/release task. Do not include passwords, tokens, private keys or real customer data.
+  - type: textarea
+    id: objective
+    attributes:
+      label: Goal and acceptance criteria
+      description: Describe the observable outcome and how it will be verified.
+      placeholder: Structured request logs, metrics, Grafana dashboard, alert, incident evidence...
+    validations:
+      required: true
+  - type: textarea
+    id: components
+    attributes:
+      label: Affected components
+      description: List application, monitoring, Ansible, CI or infrastructure components.
+    validations:
+      required: true
+  - type: textarea
+    id: validation
+    attributes:
+      label: Validation plan
+      description: List automated tests, config checks, dashboard checks and release verification.
+    validations:
+      required: true
+  - type: textarea
+    id: incident
+    attributes:
+      label: Incident and recovery evidence
+      description: Complete when this task is for an incident; refer to docs/LR8_INCIDENT_TEMPLATE.md.
+    validations:
+      required: false
+  - type: checkboxes
+    id: safeguards
+    attributes:
+      label: Safeguards
+      options:
+        - label: No secrets or credentials are included in issue content or screenshots.
+          required: true
+        - label: Destructive tests are isolated to disposable lab resources.
+          required: true

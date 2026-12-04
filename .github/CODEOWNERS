@@ -10,3 +10,13 @@
 /scripts/container_check.py @SoggaFan @OakimPala
 /deploy/preprod/ @SoggaFan @OakimPala
 /docs/LR6_CONTINUOUS_DELIVERY.md @SoggaFan @OakimPala
+
+# Lab 8 observability, release controls and incident response
+/app/ @SoggaFan @OakimPala
+/monitoring/ @SoggaFan @OakimPala
+/ansible/ @SoggaFan @OakimPala
+/tests/test_observability.py @SoggaFan @OakimPala
+/docs/LR8_OBSERVABILITY.md @SoggaFan @OakimPala
+/docs/OBSERVABILITY_RUNBOOK.md @SoggaFan @OakimPala
+/docs/LR8_INCIDENT_TEMPLATE.md @SoggaFan @OakimPala
+/docs/LR8_START_HERE.md @SoggaFan @OakimPala

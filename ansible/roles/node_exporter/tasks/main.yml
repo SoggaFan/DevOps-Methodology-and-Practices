@@ -1,0 +1,32 @@
+- name: Select a private Node Exporter listen address
+  ansible.builtin.set_fact:
+    node_exporter_listen_address: "{{ '127.0.0.1:9100' if 'app' in group_names else db_vm_ip ~ ':9100' }}"
+
+- name: Run Node Exporter with read-only host metrics mounts
+  community.docker.docker_container:
+    name: node-exporter
+    image: prom/node-exporter:v1.13.1
+    pull: always
+    state: started
+    restart_policy: unless-stopped
+    network_mode: host
+    command: >-
+      --path.procfs=/host/proc
+      --path.sysfs=/host/sys
+      --path.rootfs=/rootfs
+      --web.listen-address={{ node_exporter_listen_address }}
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro,rslave
+    read_only: true
+    memory: 64M
+    log_driver: json-file
+    log_options:
+      max-size: "5m"
+      max-file: "2"
+    nano_cpus: 100000000
+    cap_drop:
+      - ALL
+    security_opts:
+      - no-new-privileges:true

@@ -17,6 +17,7 @@ from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+import app.main as app_module
 from app.main import Base, app, get_db
 
 
@@ -50,8 +51,9 @@ def test_engine() -> Generator[Engine, None, None]:
 
 
 @pytest.fixture()
-def client(test_engine: Engine) -> Generator[TestClient, None, None]:
+def client(test_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Generator[TestClient, None, None]:
     """Give each test a clean schema and override the app's production DB dependency."""
+    monkeypatch.setattr(app_module, "engine", test_engine)
     Base.metadata.drop_all(bind=test_engine)
     Base.metadata.create_all(bind=test_engine)
 
@@ -65,4 +67,5 @@ def client(test_engine: Engine) -> Generator[TestClient, None, None]:
             yield test_client
     finally:
         app.dependency_overrides.clear()
-        Base.metadata.drop_all(bind=test_engine)
+        monkeypatch.setattr(app_module, "engine", test_engine)
+    Base.metadata.drop_all(bind=test_engine)

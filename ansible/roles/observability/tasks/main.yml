@@ -1,0 +1,100 @@
+- name: Create observability configuration directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  loop:
+    - /opt/fishing-observability
+    - /opt/fishing-observability/prometheus
+    - /opt/fishing-observability/prometheus/rules
+    - /opt/fishing-observability/grafana/provisioning/datasources
+    - /opt/fishing-observability/grafana/provisioning/dashboards
+    - /opt/fishing-observability/grafana/dashboards
+
+- name: Install observability Compose file
+  ansible.builtin.copy:
+    src: "{{ project_root }}/monitoring/docker-compose.yml"
+    dest: /opt/fishing-observability/docker-compose.yml
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Render Prometheus scrape configuration for this inventory
+  ansible.builtin.template:
+    src: "{{ project_root }}/monitoring/prometheus/prometheus.yml.j2"
+    dest: /opt/fishing-observability/prometheus/prometheus.yml
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Install Prometheus alert rules
+  ansible.builtin.copy:
+    src: "{{ project_root }}/monitoring/prometheus/rules/alerts.yml"
+    dest: /opt/fishing-observability/prometheus/rules/alerts.yml
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Install Grafana datasource provisioning
+  ansible.builtin.copy:
+    src: "{{ project_root }}/monitoring/grafana/provisioning/datasources/prometheus.yml"
+    dest: /opt/fishing-observability/grafana/provisioning/datasources/prometheus.yml
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Install Grafana dashboard provisioning
+  ansible.builtin.copy:
+    src: "{{ project_root }}/monitoring/grafana/provisioning/dashboards/dashboards.yml"
+    dest: /opt/fishing-observability/grafana/provisioning/dashboards/dashboards.yml
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Install Fishing Firm Grafana dashboard
+  ansible.builtin.copy:
+    src: "{{ project_root }}/monitoring/grafana/dashboards/fishing-firm-overview.json"
+    dest: /opt/fishing-observability/grafana/dashboards/fishing-firm-overview.json
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Render Grafana credentials from Ansible Vault
+  ansible.builtin.template:
+    src: "{{ project_root }}/ansible/templates/observability.env.j2"
+    dest: /opt/fishing-observability/.env
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+
+- name: Start Prometheus, Grafana and cAdvisor
+  community.docker.docker_compose_v2:
+    project_src: /opt/fishing-observability
+    files:
+      - docker-compose.yml
+    pull: always
+    state: present
+  register: observability_compose
+
+- name: Wait for Prometheus readiness
+  ansible.builtin.uri:
+    url: http://127.0.0.1:9090/-/ready
+    status_code: 200
+    return_content: true
+  register: prometheus_ready
+  retries: 20
+  delay: 3
+  until: prometheus_ready.status == 200
+
+- name: Wait for Grafana readiness
+  ansible.builtin.uri:
+    url: http://127.0.0.1:3000/api/health
+    status_code: 200
+    return_content: true
+  register: grafana_ready
+  retries: 20
+  delay: 3
+  until: grafana_ready.status == 200

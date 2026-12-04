@@ -1,17 +1,31 @@
+import json
+import logging
 import os
+import re
+import sys
+import time
+import uuid
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Generator
 
 from fastapi import Depends, FastAPI, HTTPException, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import Date, ForeignKey, Numeric, String, Text, create_engine, func, select
 from sqlalchemy.engine import URL
 from sqlalchemy.exc import SQLAlchemyError
+from prometheus_client import (
+    CONTENT_TYPE_LATEST,
+    CollectorRegistry,
+    Counter,
+    Gauge,
+    Histogram,
+    generate_latest,
+)
 from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
@@ -21,7 +35,106 @@ from sqlalchemy.orm import (
     sessionmaker,
 )
 
-DATABASE_URL = os.getenv("DATABASE_URL")
+# Application logs are JSON records written to stdout. Request data, headers, query
+# strings and exception messages are deliberately excluded to avoid secret leakage.
+logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(message)s", stream=sys.stdout)
+ACCESS_LOGGER = logging.getLogger("fishing_firm.access")
+
+METRICS_REGISTRY = CollectorRegistry(auto_describe=True)
+HTTP_REQUESTS = Counter(
+    "fishing_firm_http_requests_total",
+    "HTTP requests served by the Fishing Firm API.",
+    ["method", "operation", "status_code"],
+    registry=METRICS_REGISTRY,
+)
+HTTP_ERRORS = Counter(
+    "fishing_firm_http_errors_total",
+    "HTTP requests that returned a 4xx or 5xx status.",
+    ["method", "operation", "status_code"],
+    registry=METRICS_REGISTRY,
+)
+HTTP_REQUEST_DURATION = Histogram(
+    "fishing_firm_http_request_duration_seconds",
+    "HTTP request duration in seconds.",
+    ["method", "operation"],
+    buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0),
+    registry=METRICS_REGISTRY,
+)
+APP_READY = Gauge(
+    "fishing_firm_app_ready",
+    "Whether the API can execute a basic database query (1=ready, 0=not ready).",
+    registry=METRICS_REGISTRY,
+)
+CATCHES_CREATED = Counter(
+    "fishing_firm_catches_created_total",
+    "Number of successfully created catch records.",
+    registry=METRICS_REGISTRY,
+)
+
+REQUEST_ID_PATTERN = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+)
+
+
+def _request_id(request) -> str:
+    """Accept only UUID-shaped correlation IDs; otherwise generate a safe ID."""
+    supplied = request.headers.get("x-request-id", "")
+    if REQUEST_ID_PATTERN.fullmatch(supplied):
+        return supplied.lower()
+    return str(uuid.uuid4())
+
+
+def _operation_name(request) -> str:
+    """Use the route template, never a raw URL that may contain IDs or secrets."""
+    route = request.scope.get("route")
+    route_path = getattr(route, "path", None)
+    return route_path if isinstance(route_path, str) else "unmatched"
+
+
+def _record_http_request(
+    *,
+    method: str,
+    operation: str,
+    status_code: int,
+    duration: float,
+    request_id: str,
+    exception_type: str | None = None,
+) -> None:
+    if operation == "/metrics":
+        # Do not count Prometheus scrapes as application traffic.
+        return
+    status_label = str(status_code)
+    HTTP_REQUESTS.labels(method, operation, status_label).inc()
+    if status_code >= 400:
+        HTTP_ERRORS.labels(method, operation, status_label).inc()
+    HTTP_REQUEST_DURATION.labels(method, operation).observe(duration)
+
+    if status_code >= 500:
+        level = logging.ERROR
+    elif status_code >= 400:
+        level = logging.WARNING
+    else:
+        level = logging.INFO
+    record = {
+        "timestamp": datetime.now(timezone.utc)
+        .isoformat(timespec="milliseconds")
+        .replace("+00:00", "Z"),
+        "level": logging.getLevelName(level),
+        "event_type": "http_request",
+        "method": method,
+        "operation": f"{method} {operation}",
+        "path": operation,
+        "status_code": status_code,
+        "result": "success" if status_code < 400 else "error",
+        "duration_ms": round(duration * 1000, 3),
+        "request_id": request_id,
+    }
+    if exception_type:
+        record["exception_type"] = exception_type
+    ACCESS_LOGGER.log(level, json.dumps(record, ensure_ascii=False, separators=(",", ":")))
+
+
+DATABASE_URL = os.getenv("DATABASE_URL") or os.getenv("TEST_DATABASE_URL")
 if DATABASE_URL:
     database_url: str | URL = DATABASE_URL
 elif "DB_PASSWORD" in os.environ:
@@ -38,7 +151,14 @@ else:
     # Backwards-compatible default for non-container local development.
     database_url = "postgresql+psycopg://fishing:fishing@localhost:5432/fishing"
 
-engine = create_engine(database_url, pool_pre_ping=True)
+engine_options = {"pool_pre_ping": True}
+database_driver = (
+    database_url.drivername if isinstance(database_url, URL) else database_url.split(":", 1)[0]
+)
+if database_driver.startswith("postgresql"):
+    # Keep readiness probes bounded when PostgreSQL is unreachable.
+    engine_options["connect_args"] = {"connect_timeout": 3}
+engine = create_engine(database_url, **engine_options)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 
@@ -112,9 +232,38 @@ INSTANCE_ID = os.getenv("INSTANCE_ID", os.getenv("HOSTNAME", "local"))
 
 
 @app.middleware("http")
-async def add_instance_id_header(request, call_next):
-    """Expose the responding instance for the optional Nginx scaling exercise."""
-    response = await call_next(request)
+async def observe_http_request(request, call_next):
+    """Attach a correlation ID, emit a safe JSON log, and collect request metrics."""
+    request_id = _request_id(request)
+    request.state.request_id = request_id
+    started = time.perf_counter()
+    method = request.method
+    status_code = 500
+    exception_type = None
+
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+    except Exception as exc:  # noqa: BLE001 - response is intentionally sanitized
+        # Never log exception messages: database/driver errors can contain credentials.
+        status_code = 500
+        response = JSONResponse(
+            status_code=500,
+            content={"detail": "Internal server error", "request_id": request_id},
+        )
+        exception_type = type(exc).__name__
+
+    duration = time.perf_counter() - started
+    operation = _operation_name(request)
+    _record_http_request(
+        method=method,
+        operation=operation,
+        status_code=status_code,
+        duration=duration,
+        request_id=request_id,
+        exception_type=exception_type,
+    )
+    response.headers["X-Request-ID"] = request_id
     response.headers["X-Instance-ID"] = INSTANCE_ID
     return response
 
@@ -197,6 +346,18 @@ class CatchOut(CatchIn):
 def version():
     """Return the immutable release identity supplied by the deployment environment."""
     return {"version": APP_VERSION, "commit": APP_COMMIT}
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics():
+    """Expose Prometheus metrics; readiness also verifies the database connection."""
+    try:
+        with engine.connect() as connection:
+            connection.execute(select(1))
+        APP_READY.set(1)
+    except Exception:  # noqa: BLE001 - metric endpoint must remain available during DB outage
+        APP_READY.set(0)
+    return Response(content=generate_latest(METRICS_REGISTRY), media_type=CONTENT_TYPE_LATEST)
 
 
 @app.get("/health")
@@ -298,6 +459,7 @@ def create_catch(payload: CatchIn, db: Session = Depends(get_db)):
     db.add(item)
     db.commit()
     db.refresh(item)
+    CATCHES_CREATED.inc()
     return item
 
 
@@ -348,4 +510,32 @@ def catch_report(db: Session = Depends(get_db)):
     return [
         {"trip_id": trip_id, "boat": boat, "total_weight_kg": float(total_weight)}
         for trip_id, boat, total_weight in rows
+    ]
+
+
+@app.get("/api/reports/catch-by-fish-type")
+def catch_report_by_fish_type(db: Session = Depends(get_db)):
+    """Aggregate recorded catch weight and cans by fish type for business reporting."""
+    rows = db.execute(
+        select(
+            FishType.id.label("fish_type_id"),
+            FishType.name.label("fish_type"),
+            func.count(func.distinct(Catch.trip_id)).label("trip_count"),
+            func.coalesce(func.sum(Catch.weight_kg), 0).label("total_weight_kg"),
+            func.coalesce(func.sum(Catch.cans), 0).label("total_cans"),
+        )
+        .select_from(FishType)
+        .outerjoin(Catch, Catch.fish_type_id == FishType.id)
+        .group_by(FishType.id, FishType.name)
+        .order_by(FishType.name, FishType.id)
+    ).all()
+    return [
+        {
+            "fish_type_id": fish_type_id,
+            "fish_type": fish_type,
+            "trip_count": trip_count,
+            "total_weight_kg": float(total_weight),
+            "total_cans": total_cans,
+        }
+        for fish_type_id, fish_type, trip_count, total_weight, total_cans in rows
     ]
