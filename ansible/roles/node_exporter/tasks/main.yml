@@ -25,7 +25,7 @@
     log_options:
       max-size: "5m"
       max-file: "2"
-    nano_cpus: 100000000
+    cpus: 0.1
     cap_drop:
       - ALL
     security_opts:

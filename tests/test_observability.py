@@ -47,9 +47,7 @@ def test_request_logging_does_not_include_query_or_authorization_secrets(client,
 
     assert response.status_code == 422
     app_records = [
-        record.message
-        for record in caplog.records
-        if record.name == "fishing_firm.access"
+        record.message for record in caplog.records if record.name == "fishing_firm.access"
     ]
     assert app_records
     app_log_text = "\n".join(app_records)
@@ -78,8 +76,7 @@ def test_http_error_counter_increments_for_failed_request(client):
     def error_count() -> float:
         metrics = client.get("/metrics").text
         prefix = (
-            'fishing_firm_http_errors_total{method="POST",operation="/api/boats",'
-            'status_code="422"}'
+            'fishing_firm_http_errors_total{method="POST",operation="/api/boats",status_code="422"}'
         )
         for line in metrics.splitlines():
             if line.startswith(prefix):
@@ -116,7 +113,8 @@ def test_successful_catch_creation_increments_business_metric(client):
     metrics = client.get("/metrics").text
     assert "fishing_firm_catches_created_total" in metrics
     value_line = next(
-        line for line in metrics.splitlines()
+        line
+        for line in metrics.splitlines()
         if line.startswith("fishing_firm_catches_created_total ")
     )
     assert float(value_line.rsplit(" ", 1)[1]) >= 1.0
@@ -149,9 +147,7 @@ def test_exception_text_is_not_written_to_request_log(client, caplog):
     assert response.status_code == 500
     assert response.json()["detail"] == "Internal server error"
     logged_messages = "\n".join(
-        record.message
-        for record in caplog.records
-        if record.name == "fishing_firm.access"
+        record.message for record in caplog.records if record.name == "fishing_firm.access"
     )
     assert secret_error not in logged_messages
     assert "RuntimeError" in logged_messages

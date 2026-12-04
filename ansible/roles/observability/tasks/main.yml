@@ -84,17 +84,17 @@
     url: http://127.0.0.1:9090/-/ready
     status_code: 200
     return_content: true
-  register: prometheus_ready
+  register: observability_prometheus_ready
   retries: 20
   delay: 3
-  until: prometheus_ready.status == 200
+  until: observability_prometheus_ready.status == 200
 
 - name: Wait for Grafana readiness
   ansible.builtin.uri:
     url: http://127.0.0.1:3000/api/health
     status_code: 200
     return_content: true
-  register: grafana_ready
+  register: observability_grafana_ready
   retries: 20
   delay: 3
-  until: grafana_ready.status == 200
+  until: observability_grafana_ready.status == 200

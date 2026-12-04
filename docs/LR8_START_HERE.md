@@ -31,13 +31,15 @@ git switch -c feature/lr8-observability
 openssl rand -hex 32
 ```
 
-Выполнить команду отдельно для `postgres_admin_password`, `postgres_app_password` и `grafana_admin_password`. Затем:
+Выполнить команду три раза. Каждое полученное значение предназначено для отдельной переменной: `postgres_admin_password`, `postgres_app_password` и `grafana_admin_password`. Значения должны быть разными.
+
+Скопировать example-файл:
 
 ```bash
 cp ansible/group_vars/secrets.yml.example ansible/group_vars/secrets.yml
 ```
 
-Заполнить файл сгенерированными значениями, затем зашифровать его:
+Заполнить `ansible/group_vars/secrets.yml` тремя сгенерированными значениями вместо `CHANGE_ME_*`, затем зашифровать:
 
 ```bash
 cd ansible
@@ -45,21 +47,49 @@ ansible-vault encrypt group_vars/secrets.yml
 cd ..
 ```
 
-Не коммитить незашифрованный `secrets.yml`, `.env` или пароли. В Git хранится только `secrets.yml.example`.
+Если файл уже зашифрован и ты не уверен, что заменил placeholders, проверь это без вывода самих секретов:
+
+```bash
+ansible-vault view ansible/group_vars/secrets.yml --ask-vault-pass | grep -q 'CHANGE_ME' \
+  && echo "ERROR: placeholders remain; edit the Vault file" \
+  || echo "OK: no example placeholders detected"
+```
+
+Если placeholders остались, отредактируй зашифрованный файл:
+
+```bash
+ansible-vault edit ansible/group_vars/secrets.yml
+```
+
+Не коммитить незашифрованный `secrets.yml`, `.env`, Vault password или private SSH keys. В Git хранится только `secrets.yml.example`.
 
 ## 4. Локальные проверки
 
-Из корня проекта:
+Проект закреплён на Python `3.12.16` в `.python-version`; Docker image и GitHub Actions также используют Python 3.12. Не запускай `make setup` через системный Python 3.14: в закреплённых зависимостях есть бинарный пакет Psycopg, который в версии `3.2.9` не содержит подходящего Linux wheel для Python 3.14. Сначала проверь интерпретатор:
 
 ```bash
-make setup
+python3.12 --version
+```
+
+Если команда показывает Python 3.12.x, создай окружение именно им. Если предыдущее окружение уже было создано Python 3.14, удали только локальный `.venv` и пересоздай:
+
+```bash
+rm -rf .venv
+make setup PYTHON=python3.12
+```
+
+Из корня проекта затем выполни:
+
+```bash
 make verify
 make observability-config-check
 make ansible-collections
 make ansible-syntax
 ```
 
-`observability-config-check` использует Docker Compose и запускает `promtool` в официальном Prometheus image. Ansible syntax/lint проверяется также отдельным CI job `ansible-validation`.
+`make ansible-syntax` запросит пароль Ansible Vault для каждого playbook. Введи тот пароль, который использовал при шифровании `ansible/group_vars/secrets.yml`. Пароль не передавай в командной строке и не добавляй в Git.
+
+`observability-config-check` использует Docker Compose и запускает `promtool` в официальном Prometheus image. Скрипт открывает права чтения на временные каталоги и YAML только для проверки из контейнера; исходные файлы проекта не меняются. Ansible syntax/lint также проверяется отдельным CI job `ansible-validation`.
 
 ## 5. Commit, push и Pull Request
 

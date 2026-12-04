@@ -32,4 +32,4 @@
     project_src: /opt/fishing-firm/db
     files: [compose.yml]
     state: present
-  register: db_deploy
+  register: database_deploy

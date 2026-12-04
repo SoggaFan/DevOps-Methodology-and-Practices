@@ -1,6 +1,7 @@
 .PHONY: setup run test quality security coverage migrate db-bootstrap backup restore restore-new-volume verify up down container-check container-persistence-check scale-up scale-check scale-down migration-check backup-check observability-check observability-config-check release-state ansible-collections ansible-syntax ansible-deploy ansible-rollback
 
-PYTHON ?= python3
+PYTHON ?= python3.12
+ANSIBLE_VAULT_ARGS ?= --ask-vault-pass
 VENV_PYTHON := .venv/bin/python
 VENV_BIN := .venv/bin
 BACKUP_FILE ?= backups/fishing.dump
@@ -127,8 +128,8 @@ ansible-collections:
 
 # Validate the complete Ansible playbook before touching the VMs.
 ansible-syntax:
-	cd ansible && ansible-playbook -i inventory/hosts.yml playbooks/site.yml --syntax-check
-	cd ansible && ansible-playbook -i inventory/hosts.yml playbooks/rollback.yml --syntax-check
+	cd ansible && ansible-playbook -i inventory/hosts.yml playbooks/site.yml --syntax-check $(ANSIBLE_VAULT_ARGS)
+	cd ansible && ansible-playbook -i inventory/hosts.yml playbooks/rollback.yml --syntax-check $(ANSIBLE_VAULT_ARGS)
 
 # Deploy the exact full-SHA image published for the current Git commit.
 # Requires encrypted ansible/group_vars/secrets.yml and reachable lab VMs.

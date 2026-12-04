@@ -51,7 +51,9 @@ def test_engine() -> Generator[Engine, None, None]:
 
 
 @pytest.fixture()
-def client(test_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Generator[TestClient, None, None]:
+def client(
+    test_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> Generator[TestClient, None, None]:
     """Give each test a clean schema and override the app's production DB dependency."""
     monkeypatch.setattr(app_module, "engine", test_engine)
     Base.metadata.drop_all(bind=test_engine)

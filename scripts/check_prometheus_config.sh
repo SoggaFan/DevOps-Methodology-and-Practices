@@ -23,12 +23,17 @@ project_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 tmp_dir=$(mktemp -d)
 trap 'rm -rf "$tmp_dir"' EXIT
 mkdir -p "$tmp_dir/rules"
+# The official Prometheus image runs promtool as an unprivileged user.
+# mktemp creates a 0700 directory by default, which would block that user
+# from traversing the bind mount even though the YAML files themselves exist.
+chmod 0755 "$tmp_dir" "$tmp_dir/rules"
 sed \
   -e "s|{{ app_listen_port }}|${APP_LISTEN_PORT}|g" \
   -e "s|{{ db_vm_ip }}|${PROMETHEUS_DB_HOST}|g" \
   "$project_root/monitoring/prometheus/prometheus.yml.j2" \
   > "$tmp_dir/prometheus.yml"
 cp "$project_root/monitoring/prometheus/rules/alerts.yml" "$tmp_dir/rules/alerts.yml"
+chmod 0644 "$tmp_dir/prometheus.yml" "$tmp_dir/rules/alerts.yml"
 
 docker run --rm --entrypoint /bin/promtool \
   -v "$tmp_dir:/etc/prometheus:ro" \
