@@ -35,6 +35,10 @@ jobs:
       - run: make quality
 
   tests:
+    - name: Show FastAPI and OpenTelemetry versions
+      run: |
+       .venv/bin/python -m pip show fastapi opentelemetry-api opentelemetry-sdk
+       .venv/bin/python -c "from opentelemetry._logs import get_logger; import inspect; print('get_logger signature:', inspect.signature(get_logger))"
     name: tests
     runs-on: ubuntu-latest
     services:
@@ -59,10 +63,6 @@ jobs:
           cache-dependency-path: |
             requirements.txt
             requirements-dev.txt
-            - name: Show FastAPI and OpenTelemetry versions
-      - run: |
-          .venv/bin/python -m pip show fastapi opentelemetry-api opentelemetry-sdk
-          .venv/bin/python -c "from opentelemetry._logs import get_logger; import inspect; print('get_logger signature:', inspect.signature(get_logger))"
       - run: make setup
       - run: make test
       - name: Upload test reports
