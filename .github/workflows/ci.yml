@@ -383,7 +383,6 @@ jobs:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
           tags: tag:ci
-          ping: 100.97.208.88
       - name: Deploy published image by immutable commit tag
         env:
           IMAGE_TAG: ${{ github.sha }}
