@@ -226,7 +226,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Show FastAPI and OpenTelemetry versions
         run: |
-        python -m pip show fastapi opentelemetry-api opentelemetry-sdk
+          python -m pip show fastapi opentelemetry-api opentelemetry-sdk
       - name: Build image tagged with commit SHA and OCI revision
         run: >-
           docker build --pull
