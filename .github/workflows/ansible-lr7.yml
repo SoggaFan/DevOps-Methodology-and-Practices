@@ -22,8 +22,14 @@ jobs:
       - name: Install Ansible
         run: pip install ansible-core ansible-lint
       - name: Install collections
-        run: ansible-galaxy collection install -r ansible/requirements.yml
+        working-directory: ansible
+        run: ansible-galaxy collection install -r requirements.yml
+      - name: Prepare placeholder variables for syntax validation
+        working-directory: ansible
+        run: cp group_vars/secrets.yml.example group_vars/secrets.yml
       - name: Syntax check
-        run: ansible-playbook -i ansible/inventory/hosts.yml ansible/playbooks/site.yml --syntax-check
+        working-directory: ansible
+        run: ansible-playbook -i inventory/hosts.yml playbooks/site.yml --syntax-check
       - name: Lint
-        run: ansible-lint ansible/playbooks/site.yml
+        working-directory: ansible
+        run: ansible-lint playbooks/site.yml
