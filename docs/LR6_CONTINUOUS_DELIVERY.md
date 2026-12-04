@@ -44,7 +44,7 @@ feature branch → PR → CI checks → merge to main
 
 ## 3. Подготовка Linux-сервера
 
-Требуется отдельная Ubuntu VM/сервер с Docker Engine и Docker Compose v2, доступом к Docker Hub и SSH-доступом с GitHub Actions runner. Сервер должен быть достижим по SSH из GitHub-hosted runner; firewall должен разрешать выбранный SSH-порт.
+Требуется отдельная Ubuntu VM/сервер с Docker Engine и Docker Compose v2, доступом к Docker Hub и подключением к тому же Tailscale tailnet, что и GitHub Actions runner. `PREPROD_HOST` должен указывать на Tailscale IPv4-адрес или MagicDNS-имя сервера. Tailnet ACL должен разрешать узлу с тегом `tag:ci` подключаться к серверу по TCP/22, а firewall — входящий SSH через интерфейс `tailscale0`. Для firewall, настроенного скриптом `deploy/firewall/app-ufw.sh`, запускайте скрипт после подключения Tailscale.
 
 ### 3.1. Создать отдельную SSH-учётную запись
 
@@ -59,6 +59,8 @@ ssh-keygen -t ed25519 -f fishing-preprod-deploy -C "github-actions-preprod"
 ```bash
 sudo ./deploy/preprod/host-setup.sh "$(cat fishing-preprod-deploy.pub)"
 ```
+
+Перед запуском подключите сервер к Tailscale. Если UFW установлен, `host-setup.sh` разрешит SSH на TCP/22 через `tailscale0`; если интерфейс отсутствует, установка завершится с понятной ошибкой вместо оставления недоступного deploy-хоста.
 
 Скрипт создаёт пользователя `fishing-deploy`, каталог `/opt/fishing-firm-preprod`, копирует Compose/SQL/smoke-check файлы и устанавливает root-owned команду `/usr/local/sbin/fishing-preprod-release`. Пользователь `fishing-deploy` **не добавляется** в группу `docker`; через sudo ему разрешена только эта команда. При изменении серверных release-скриптов повторно запустить `host-setup.sh`; существующий `.env` скрипт не перезаписывает.
 
@@ -103,7 +105,7 @@ unset DOCKERHUB_TOKEN
 
 | Variable | Значение |
 |---|---|
-| `PREPROD_HOST` | DNS-имя или IP Linux-сервера |
+| `PREPROD_HOST` | Tailscale IPv4-адрес или MagicDNS-имя Linux-сервера |
 | `PREPROD_PORT` | SSH-порт, обычно `22` |
 | `PREPROD_USER` | `fishing-deploy` |
 

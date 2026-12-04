@@ -16,13 +16,21 @@ if [[ -z "$PUBLIC_KEY" || "$PUBLIC_KEY" != ssh-* || "$PUBLIC_KEY" == *$'\n'* ]];
   exit 2
 fi
 
-for command_name in docker visudo python3 flock; do
+for command_name in docker visudo python3 flock ip; do
   command -v "$command_name" >/dev/null 2>&1 || {
     echo "Required command not found: $command_name" >&2
     exit 1
   }
 done
 docker compose version >/dev/null
+
+if command -v ufw >/dev/null 2>&1; then
+  if ! ip link show tailscale0 >/dev/null 2>&1; then
+    echo "UFW is installed but tailscale0 is absent; connect this host to Tailscale before setup." >&2
+    exit 1
+  fi
+  ufw allow in on tailscale0 to any port 22 proto tcp comment 'SSH administration over Tailscale'
+fi
 
 if ! id "$DEPLOY_USER" >/dev/null 2>&1; then
   useradd --create-home --user-group --shell /bin/bash "$DEPLOY_USER"
